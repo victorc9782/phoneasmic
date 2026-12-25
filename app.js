@@ -1,9 +1,11 @@
-import { createGraph, errorMessage, openMic, stopStream } from './audio.js';
+import {
+  createEchoReducer, createGraph, errorMessage, loadEchoReducer, openMic, stopStream,
+} from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 const ui = {
   toggle: $('toggle'), status: $('status'), error: $('error'), resume: $('resume'),
-  volume: $('volume'), volumeValue: $('volume-value'), mic: $('mic'), echo: $('echo'),
+  volume: $('volume'), volumeValue: $('volume-value'), mic: $('mic'), reduce: $('reduce'), measure: $('measure'),
   outputRow: $('output-row'), output: $('output'), rerouteRow: $('reroute-row'),
   reroute: $('reroute'), readout: $('readout'),
 };
@@ -12,7 +14,7 @@ const audioSession = navigator.audioSession; // Safari only
 const canChooseOutput = 'setSinkId' in HTMLMediaElement.prototype; // not Chrome on Android
 const player = new Audio(); // only used when an output is chosen by hand
 
-let live = null; // { stream, context, graph } while the mic is open
+let live = null; // { stream, context, canReduce, reducer, graph } while the mic is open
 let busy = false;
 
 async function start({ reroute = false } = {}) {
@@ -26,10 +28,7 @@ async function start({ reroute = false } = {}) {
     // Safari: opening the mic as "auto" and then switching has moved sound to Bluetooth for
     // some people. Every other start goes back to "auto", so the settings stay independent.
     if (audioSession) audioSession.type = 'auto';
-    const stream = await openMic(navigator.mediaDevices, {
-      chosenId: ui.mic.value,
-      echoCancellation: ui.echo.checked,
-    });
+    const stream = await openMic(navigator.mediaDevices, ui.mic.value);
     live = { stream };
     if (audioSession && reroute) audioSession.type = 'play-and-record';
 
@@ -42,6 +41,7 @@ async function start({ reroute = false } = {}) {
     // Created after the mic opens, because opening it can change the phone's sample rate.
     live.context = new AudioContext({ latencyHint: 'interactive' });
     live.context.addEventListener('statechange', render);
+    live.canReduce = await loadEchoReducer(live.context);
     await refreshLists();
     connectGraph();
     resume();
@@ -75,7 +75,31 @@ function connectGraph() {
     output = context.createMediaStreamDestination();
     player.srcObject = output.stream;
   }
-  live.graph = createGraph(context, stream, { volume: ui.volume.valueAsNumber, output });
+  live.reducer = live.canReduce ? createEchoReducer(context, onReducerChange) : null;
+  live.graph = createGraph(context, stream, {
+    volume: ui.volume.valueAsNumber, reducer: live.reducer, output,
+  });
+  updateReducer();
+}
+
+// The delay is only measured when it is needed, because that means playing a test sound.
+function updateReducer() {
+  const { reducer } = live;
+  if (!reducer) {
+    if (ui.reduce.checked) showError('This browser can’t reduce echo. Your voice still plays.');
+    return;
+  }
+  reducer.enable(ui.reduce.checked);
+  if (ui.reduce.checked && ['unmeasured', 'not found'].includes(reducer.phase)) {
+    reducer.measure(ui.volume.valueAsNumber);
+  }
+}
+
+function onReducerChange() {
+  if (live?.reducer?.phase === 'not found') {
+    showError('The test sound wasn’t heard, so echo isn’t reduced. Your voice still plays. Turn the volume up, then tap Measure again.');
+  }
+  render();
 }
 
 // A phone call or the browser can pause sound; the Resume button calls this from a tap.
@@ -115,11 +139,14 @@ function render() {
   ui.toggle.classList.toggle('live', Boolean(live) && !busy);
   ui.status.textContent = busy ? 'Allow the microphone if asked'
     : !live ? 'Off'
+    : running && live.reducer?.phase === 'measuring' ? 'Playing a test sound. Please wait'
     : running ? 'Mic is live'
     : 'Sound is paused';
   ui.resume.hidden = busy || !live || running;
-  for (const control of [ui.toggle, ui.mic, ui.echo, ui.output]) control.disabled = busy;
+  for (const control of [ui.toggle, ui.mic, ui.reduce, ui.output]) control.disabled = busy;
   ui.reroute.disabled = busy || !live;
+  ui.measure.disabled = busy || !live?.reducer || !ui.reduce.checked
+    || live.reducer.phase === 'measuring';
   renderReadout();
 }
 
@@ -134,14 +161,20 @@ function renderReadout() {
   }));
 }
 
-function readoutRows({ stream, context }) {
+function readoutRows({ stream, context, reducer }) {
   const track = stream.getAudioTracks()[0];
   const settings = track.getSettings();
   const onOff = (value) => (value === undefined ? 'Not reported' : value ? 'On' : 'Off');
   const ms = (seconds) => (seconds === undefined ? 'Not reported' : `${Math.round(seconds * 1000)} ms`);
   const rows = [
     ['Mic', track.label || 'Not reported'],
-    ['Echo cancellation', onOff(settings.echoCancellation)],
+    ['Speaker delay', !reducer ? 'Not available'
+      : { unmeasured: 'Not measured', measuring: 'Measuring', 'not found': 'Not found' }[reducer.phase]
+        ?? ms(reducer.delay)],
+    ['Echo reduction', !ui.reduce.checked || reducer?.phase !== 'found' ? 'Off'
+      : reducer.reduction === null ? 'Waiting for sound'
+      : `${Math.round(reducer.reduction)} dB`],
+    ['Browser echo cancellation', onOff(settings.echoCancellation)],
     ['Noise suppression', onOff(settings.noiseSuppression)],
     ['Automatic gain', onOff(settings.autoGainControl)],
     ['Sample rate', `${context.sampleRate} Hz`],
@@ -163,9 +196,18 @@ ui.volume.addEventListener('input', () => {
 });
 
 // The mic has to be reopened: changing an open one does not move the sound on iPhones.
-for (const control of [ui.mic, ui.echo]) {
-  control.addEventListener('change', () => { if (live) start(); });
-}
+ui.mic.addEventListener('change', () => { if (live) start(); });
+
+ui.reduce.addEventListener('change', () => {
+  showError('');
+  if (live?.context) updateReducer();
+  render();
+});
+
+ui.measure.addEventListener('click', () => {
+  showError('');
+  live.reducer.measure(ui.volume.valueAsNumber);
+});
 
 // setSinkId is called straight from the tap because browsers may refuse it later.
 ui.output.addEventListener('change', async () => {

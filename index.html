@@ -30,9 +30,11 @@
     </select>
 
     <label class="check">
-      <input id="echo" type="checkbox" autocomplete="off">
-      Echo cancellation
+      <input id="reduce" type="checkbox" checked autocomplete="off">
+      Reduce echo
     </label>
+    <button id="measure" type="button" class="secondary" disabled>Measure again</button>
+    <p class="hint">Start plays a short whistle to find the speaker’s echo. Don’t sing until it ends. Measure again after changing speaker, or if the echo comes back.</p>
 
     <div id="output-row" hidden>
       <label for="output">Sound output</label>
