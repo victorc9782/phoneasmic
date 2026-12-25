@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Phone mic</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Phone mic</h1>
+    <p>Speak into this phone and hear it from the speaker the phone is connected to.</p>
+
+    <button id="toggle" type="button">Start</button>
+    <p id="status" role="status">Off</p>
+    <p id="error" role="alert" hidden></p>
+    <button id="resume" type="button" class="secondary" hidden>Resume sound</button>
+
+    <label for="volume">Volume <output id="volume-value" for="volume">25</output></label>
+    <input id="volume" type="range" min="0" max="100" value="25" autocomplete="off">
+
+    <h2>Settings</h2>
+
+    <label for="mic">Microphone</label>
+    <select id="mic" autocomplete="off">
+      <option value="">Automatic (this phone’s mic)</option>
+    </select>
+
+    <label class="check">
+      <input id="echo" type="checkbox" autocomplete="off">
+      Echo cancellation
+    </label>
+
+    <div id="output-row" hidden>
+      <label for="output">Sound output</label>
+      <select id="output" autocomplete="off">
+        <option value="">Chosen by the phone</option>
+      </select>
+    </div>
+
+    <div id="reroute-row" hidden>
+      <button id="reroute" type="button" class="secondary" disabled>Re-route sound</button>
+      <p class="hint">Works after Start. Try it if the sound comes from the wrong place.</p>
+    </div>
+
+    <h2>In use now</h2>
+    <dl id="readout"></dl>
+    <p class="hint">This page can’t tell which speaker the sound really comes from. Trust your ears.</p>
+  </main>
+</body>
+</html>
